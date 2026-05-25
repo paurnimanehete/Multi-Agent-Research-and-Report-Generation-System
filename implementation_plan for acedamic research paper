@@ -1,0 +1,188 @@
+# Technical Implementation Plan: Academic Multi-Agent Writing & Verification Suite
+
+We will transform the existing Multi-Agent Research & Report Generation System from generating basic 1,000-word reports to an advanced, journal-grade **Academic Writing & Research Suite**. The system will generate publication-ready, 6,500+ word academic papers, strictly adhering to an IMRAD+ academic structure, containing robust fact-checking verification metrics, multi-format citations (APA 7th, IEEE, MLA), full two-column ReportLab PDF printing, DOCX exporting, and a beautiful Next.js dashboard with rich visualizations.
+
+---
+
+## User Review Required
+
+> [!IMPORTANT]
+> **LLM Context Window & Token Consumption**
+> 
+> Generating a **6,500+ word academic paper** requires producing a massive amount of text. Standard LLM calls will truncate if we attempt a one-shot generation.
+> - **Solution**: We will execute a **strict section-by-section generation loop** where each of the 11 major sections is written in an independent, highly structured LLM invocation.
+> - **Optimization**: To prevent extreme latency, we will parallelize independent sections (e.g., *Limitations*, *Future Research*, and *Acknowledgements*) using `asyncio.gather()` while running dependent core academic sections sequentially to ensure a unified narrative flow.
+> - **Resumability**: The generation state will be saved to Redis at the completion of *each section*. If a section generation fails or hits API limits, the system will resume from the last successful section instead of restarting the entire pipeline.
+
+> [!WARNING]
+> **ChromaDB Similarity Retrieval Bounds**
+> 
+> For a 6,500+ word report, standard 5-chunk retrieval is insufficient. We will increase context retrieval to **20 chunks per section query**, using **Maximal Marginal Relevance (MMR)** to ensure document diversity and prevent repetitive context snippets from biasing the LLM.
+
+---
+
+## Open Questions
+
+> [!NOTE]
+> None. The requirements are extremely specific, and the target code structure maps perfectly to the existing codebase. We will proceed directly with implementation after user approval.
+
+---
+
+## Proposed Changes
+
+We will systematically modify the codebase to upgrade state structures, planners, search depth, fact checking, section-by-section academic writing, multi-dimensional critiquing, citation services, PDF/DOCX exporters, and frontend panels.
+
+---
+
+### Component 1: Multi-Agent Backend & Orchestrator
+
+#### [MODIFY] [state.py](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/backend/app/graph/state.py)
+- Extend the `ResearchState` TypedDict to accommodate academic configurations, target word counts, specific citation styles, detailed section word counts, claim breakdowns, and detailed agent tracing logs.
+- Add fields:
+  ```python
+  report_sections: Dict[str, str]           # section_name -> markdown content
+  word_counts: Dict[str, int]               # section_name -> word count
+  total_word_count: int                     
+  citation_map: Dict[str, str]              # key (e.g., Smith2023) -> full citation string
+  inline_citation_index: List[Dict]         # Detailed references [{key, author, year, title, url}]
+  tables: List[Dict]                        # Generated comparison tables
+  research_questions: List[str]             # Extracted research questions
+  thematic_areas: List[str]                 # Broad thematic areas from Planner
+  verified_claims: List[Dict]
+  contested_claims: List[Dict]
+  unverified_claims: List[Dict]
+  source_reliability_scores: Dict[str, float]
+  agent_trace: Dict[str, Any]
+  report_type: str                          # "academic" | "literature_review" | "technical" | "conference"
+  target_word_count: int                    # default 7500
+  citation_style: str                       # "apa7" | "ieee" | "mla"
+  critic_scores_history: List[Dict]         # score trajectory per iteration
+  section_generation_order: List[str]
+  ```
+
+#### [MODIFY] [planner.py](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/backend/app/agents/planner.py)
+- Upgrade the decomposition prompt to instruct Gemini to extract:
+  - **5–7 sub-questions** (increased from 3–5) for multi-dimensional search coverage.
+  - **2 alternative phrasings** for search query diversification.
+  - **Expected source type** (e.g., `academic paper`, `news`, `institutional report`, `statistics`).
+  - **Domain-specific keywords** and **Suggested thematic areas** for the lit review.
+- Output clean structured JSON matching the requested model.
+
+#### [MODIFY] [researcher.py](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/backend/app/agents/researcher.py)
+- Perform **up to 21 concurrent searches** using `asyncio.gather()` over primary + alternative sub-queries using Tavily's search tool.
+- Calculate a **reliability score** per URL during processing:
+  - `.edu` / `.gov` / `.org` domains = 0.90
+  - Academic PDFs / research repositories = 0.95
+  - News sites = 0.70
+  - Blogs / general sites = 0.50
+- Integrate **Maximal Marginal Relevance (MMR)** in ChromaDB query lookups to retrieve the top-20 most relevant yet diverse context chunks for each section topic.
+
+#### [MODIFY] [fact_checker.py](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/backend/app/agents/fact_checker.py)
+- Upgrade the prompt to perform academic-grade checks:
+  - **Triangulation**: Claims must be backed by $\ge 2$ independent URLs to be marked "verified".
+  - **Contradiction Detection**: Group claims with opposing data as "Contested".
+  - **Recency filter**: Flag files older than 5 years as "potentially dated".
+  - **Verbatim Validation**: Cross-reference numerical/statistical assertions (percentages, years, metrics) to verify they are present verbatim in context sources.
+
+#### [MODIFY] [writer.py](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/backend/app/agents/writer.py)
+- Implement **Section-by-Section Resumable Generation**. 
+- Loop through the academic scaffold: *Abstract, Keywords, Table of Contents, List of Figures, List of Tables, Introduction, Literature Review, Research Questions, Methodology, Results & Findings, Discussion, Limitations, Future Research Directions, Conclusion, Acknowledgements, References, Appendices*.
+- Use a **Dual-Mode execution structure** to minimize latency:
+  - **Sequential Mode** for core structured flow (Abstract $\to$ Intro $\to$ Lit Review $\to$ Results $\to$ Discussion $\to$ Conclusion).
+  - **Concurrent Mode** for contextually isolated sections (Limitations, Future Directions, Acknowledgements).
+- Save intermediate state to Redis after each successfully written section to allow failover recovery.
+- Prompt Gemini to enforce academic third-person hedging tone, inline APA-style placeholders (e.g. `[SOURCE_ID]`), and generate **at least two structured Markdown comparison tables** plus **one ASCII conceptual diagram**.
+
+#### [MODIFY] [critic.py](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/backend/app/agents/critic.py)
+- Replace the previous score evaluator with a structured **7-Dimension Academic Rubric**:
+  1. *Word Count Compliance* (20%)
+  2. *Citation Density* (15%)
+  3. *Literature Synthesis* (15%)
+  4. *RQ Alignment* (15%)
+  5. *Evidence Grounding* (15%)
+  6. *Academic Tone* (10%)
+  7. *Structural Completeness* (10%)
+- Require a weighted average score of **$\ge 85$** to pass.
+- In case of failure, compile a **section-by-section corrective critique** so the Writer Agent performs highly targeted rewrites instead of a full document rebuild.
+
+---
+
+### Component 2: Academic Citation & Document Processing Services
+
+#### [NEW] [citation_service.py](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/backend/app/services/citation_service.py)
+- Build an academic reference compiler supporting **APA 7th edition, IEEE, and MLA styles**.
+- Generate uniform alphanumeric citation keys (e.g., `Smith2023`).
+- Replaces source tags in the raw markdown with proper format tags (e.g., `(Smith, 2023)` or `[1]`).
+- Auto-generate an alphabetically sorted, hanging-indented list of references for the bibliography section.
+
+#### [MODIFY] [pdf_service.py](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/backend/app/services/pdf_service.py)
+- Rebuild the ReportLab generator to output high-end, publication-grade academic layouts:
+  - **Format**: Standard A4 with adjusted margins (3.0cm left, 2.5cm others).
+  - **Grid**: Two-column layout for body content; single-column cover sheet, Abstract, Table of Contents, References, and Appendices.
+  - **Page Numbering**: Lower Roman numerals (`i, ii, iii`) for front matter; standard Arabic (`1, 2, 3`) starting on page 1 of the Introduction.
+  - **Typography**: Times New Roman family (justified alignment, 1.15 line leading, explicit paragraph spacing).
+  - **Headers**: Alternating running headers containing paper title (odd pages) and current section names (even pages).
+  - **Tables & Figures**: Center-aligned tables with bold navy headers (`#2C3E50`), alternating light-gray row backgrounds, and formal caption layouts placed *above* tables. Figures with descriptive caption layouts placed *below* them.
+  - **Footer**: Include total generated body word count on the last page.
+
+---
+
+### Component 3: API Gateway & Export Routing
+
+#### [MODIFY] [chat.py](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/backend/app/api/routes/chat.py)
+- Upgrade the PDF endpoint to parse rich options: `format` ("journal" vs "simple"), `citation_style` ("apa7", "ieee", "mla"), `include_appendices`, and `include_agent_trace`.
+- Implement a **DOCX export route** using `python-docx` that outputs identical Times New Roman styling, justified margins, hanging indents, and comparison tables.
+- Standardize REST request/response envelopes to support the new metadata structures.
+
+---
+
+### Component 4: Next.js Frontend Dashboards & Settings
+
+#### [MODIFY] [page.tsx](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/frontend/app/reports/%5Btask_id%5D/page.tsx)
+- Reorganize the report viewer to display academic metrics:
+  - A visual **Word Count Progress Bar** for each of the 11 major sections (color-coded by progress relative to targets).
+  - **Citation Density Badges** illustrating source density per paragraph.
+  - An interactive **Radar Chart** (powered by Recharts) plotting the 7-dimension Critic rubric performance.
+  - A sidebar export card offering layout type dropdowns ("Journal PDF" | "Simple PDF" | "DOCX") and style options.
+
+#### [MODIFY] [page.tsx](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/frontend/app/evaluations/page.tsx)
+- Upgrade the evaluations page into an interactive **Research Quality Dashboard**:
+  - Bar chart tracking the URL reliability distribution.
+  - Thermal density map indicating citation distribution throughout sections.
+  - Donut chart splitting claim classifications: *Verified*, *Contested*, *Unverified*.
+  - Historical line graph representing Critic score progression over revision iterations.
+
+#### [MODIFY] [page.tsx](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/frontend/app/research/page.tsx)
+- Integrate a sliding configuration drawer next to prompt submission:
+  - Target word count slider (5,000 to 10,000 words).
+  - Citation style selector (APA 7th, IEEE, MLA).
+  - Document format (Academic Paper, Literature Review, Technical Report, Conference Proceeding).
+  - Feature toggles (Appendices, Agent Trace logs, Statistical comparison tables).
+
+---
+
+### Component 5: Supporting Configurations & Scaffold Templates
+
+#### [MODIFY] [requirements.txt](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/backend/requirements.txt)
+- Add required standard libraries:
+  - `python-docx` (for document compilation)
+  - `imbalanced-learn` (system dependency)
+
+#### [NEW] [REPORT_TEMPLATE.md](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/REPORT_TEMPLATE.md)
+- Write the canonical academic Markdown template establishing outline tags, section requirements, styling benchmarks, and Markdown structure for the Writer Agent.
+
+#### [NEW] [CHANGELOG.md](file:///d:/Final%20Project/Multi-Agent%20Research%20&%20Report%20Generation%20System/CHANGELOG.md)
+- Compile a detailed change list documenting updated models, prompts, services, routes, and styling configurations.
+
+---
+
+## Verification Plan
+
+### Automated Verification
+1. **Mock Task Engine Run**: Run a local mock script to trigger the full LangGraph flow with Gemini-2.5-Flash, verifying parallel researcher triggers and section-by-section writing logs.
+2. **PDF Integrity Check**: Execute ReportLab PDF builder over mock section dictionary data, ensuring dual-column breaks and Roman/Arabic numbering systems compile cleanly.
+3. **Pydantic Validation**: Test API routes with newly defined state properties using standard cURL commands to verify JSON structures.
+
+### Manual Verification
+1. **Frontend Dashboard Walkthrough**: Navigate pages locally inside Next.js to review color-coded word progress, Recharts radar maps, and configuration slides.
+2. **Document Viewer Auditing**: Open generated PDF and DOCX files side-by-side to verify page grids, Times New Roman sizes, table alignments, and APA citations.

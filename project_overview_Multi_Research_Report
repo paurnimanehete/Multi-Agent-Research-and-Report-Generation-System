@@ -1,0 +1,247 @@
+# Multi-Agent Research & Report Generation System — Project Overview
+
+## What It Does
+
+A **production-grade Agentic AI system** that accepts a natural language research query, autonomously breaks it into sub-questions, searches the web, fact-checks the findings, drafts a structured Markdown report, critiques it for quality, and iteratively refines it — all without human intervention.
+
+---
+
+## High-Level Architecture
+
+```mermaid
+graph LR
+    User["👤 User / Frontend"] -->|POST /api/v1/research| API["FastAPI Backend"]
+    API -->|asyncio.create_task| Service["ResearchService"]
+    Service -->|astream| Graph["LangGraph Workflow"]
+
+    subgraph "Multi-Agent Pipeline"
+        P["🧠 Planner"] --> R["🔍 Researcher"]
+        R --> FC["✅ Fact Checker"]
+        FC --> W["✍️ Writer"]
+        W --> C["🧐 Critic"]
+        C -->|rewrite_required=true| W
+        C -->|completed| END["🏁 Final Report"]
+    end
+
+    Graph --> P
+    Service -->|status updates| Redis["Redis (State Store)"]
+    R -->|embed & store| Chroma["ChromaDB (Vector Store)"]
+    API -->|GET /status, /report| Redis
+```
+
+---
+
+## Tech Stack
+
+| Layer | Technology | Purpose |
+|---|---|---|
+| **LLM** | Ollama (Mistral / Llama3) | Local inference for all agents |
+| **Orchestration** | LangGraph | Directed stateful graph with conditional loops |
+| **Web Search** | Tavily API | Real-time web search for research questions |
+| **Vector DB** | ChromaDB (persistent) | Stores & retrieves source documents via embeddings |
+| **State Store** | Redis | Async task status, logs, and report persistence |
+| **Backend API** | FastAPI + Uvicorn | Async REST API, background task execution |
+| **Frontend** | Next.js 16 + React 19 | Dashboard, research UI, report viewer |
+| **UI Components** | Radix UI + shadcn/ui + Tailwind | Component library |
+| **Animations** | Framer Motion | UI transitions |
+| **Charts** | Recharts | Data visualisation |
+| **Flow Diagrams** | React Flow | Agent pipeline visualisation |
+| **Containerisation** | Docker + Docker Compose | Full-stack deployment |
+
+---
+
+## Backend — Directory Structure
+
+```
+backend/
+├── app/
+│   ├── main.py               # FastAPI app entry point, CORS, lifespan hooks
+│   ├── agents/
+│   │   ├── planner.py        # Breaks query → 3–5 research questions (JSON)
+│   │   ├── researcher.py     # Parallel Tavily searches → ChromaDB storage
+│   │   ├── fact_checker.py   # Validates claims for consistency
+│   │   ├── writer.py         # Drafts structured Markdown report
+│   │   └── critic.py         # Scores report, requests rewrite or signs off
+│   ├── graph/
+│   │   ├── state.py          # ResearchState TypedDict (shared graph state)
+│   │   └── workflow.py       # LangGraph StateGraph definition & compilation
+│   ├── api/routes/
+│   │   └── research.py       # POST /research, GET /status/:id, GET /report/:id
+│   ├── services/
+│   │   └── research_service.py  # Orchestrates graph execution, updates Redis
+│   ├── db/
+│   │   ├── redis.py          # Async Redis client (hset/hgetall per task)
+│   │   └── chroma.py         # ChromaDB manager with Ollama embeddings
+│   ├── schemas/
+│   │   └── research.py       # Pydantic models for all API I/O
+│   └── core/
+│       ├── config.py         # Pydantic Settings (env-driven config)
+│       └── logging.py        # Loguru structured logging setup
+├── requirements.txt
+├── Dockerfile
+└── docker-compose.yml
+```
+
+---
+
+## The 5-Agent Pipeline (Deep Dive)
+
+### 1. 🧠 Planner Agent
+- **Input:** Raw user query
+- **Output:** List of 3–5 specific, researchable sub-questions (JSON)
+- **LLM:** Ollama in JSON mode
+- **Role:** Decomposes vague queries into targeted research threads
+
+### 2. 🔍 Researcher Agent
+- **Input:** Research questions list
+- **Output:** Deduplicated source documents stored in ChromaDB
+- **Tool:** Tavily API (advanced search depth, 3 results/question)
+- **Pattern:** Parallel `asyncio.gather()` — all questions searched concurrently
+- **Storage:** Each result embedded via Ollama + stored in per-task Chroma collection
+
+### 3. ✅ Fact Checker Agent
+- **Input:** Top 10 gathered sources
+- **Output:** `verified_claims[]` — each claim tagged `verified` or `conflicting`
+- **LLM:** Ollama in JSON mode
+- **Role:** Cross-references claims across sources to surface contradictions
+
+### 4. ✍️ Writer Agent
+- **Input:** Verified claims + critic feedback (if rewrite iteration)
+- **Output:** Full Markdown report with 6 sections:
+  1. Executive Summary
+  2. Key Findings
+  3. Detailed Analysis
+  4. Risks & Limitations
+  5. Conclusion
+  6. Citations
+- **LLM:** Ollama (free-form text mode)
+
+### 5. 🧐 Critic Agent
+- **Input:** Draft report + verified claims
+- **Output:**
+  - `score` (0–100)
+  - `feedback` (specific improvements)
+  - `rewrite_required` (bool)
+  - `confidence_scores` → `{grounding, coherence, completeness}`
+- **Loop Control:** Max **3 iterations** hardcoded to prevent infinite loops
+- **Decision:** If `rewrite_required=true` → routes back to Writer; else → `END`
+
+---
+
+## Shared Graph State (`ResearchState`)
+
+```python
+class ResearchState(TypedDict):
+    user_query: str
+    research_questions: List[str]
+    gathered_sources: List[dict]     # Annotated — appended across nodes
+    verified_claims: List[dict]
+    draft_report: str
+    final_report: str
+    citations: List[str]
+    confidence_scores: dict
+    critic_feedback: str
+    iteration_count: int
+    execution_logs: List[str]        # Annotated — appended across nodes
+    task_status: str                 # started | processing | refining | completed | failed
+    task_id: str
+```
+
+---
+
+## API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/v1/research` | Submit query → returns `task_id` instantly |
+| `GET` | `/api/v1/status/{task_id}` | Poll live status, iteration count, execution logs |
+| `GET` | `/api/v1/report/{task_id}` | Retrieve final Markdown report (only when `completed`) |
+
+> Tasks run **fully async in the background** — the API responds immediately and clients poll for progress.
+
+---
+
+## Frontend — Directory Structure
+
+```
+frontend/
+├── app/
+│   ├── page.tsx              # Redirects → /dashboard
+│   ├── layout.tsx            # Root layout, theme provider
+│   ├── globals.css           # Global styles
+│   ├── dashboard/page.tsx    # Main dashboard (stats, recent tasks)
+│   ├── research/page.tsx     # New research submission UI
+│   ├── reports/page.tsx      # Report viewer (Markdown render)
+│   ├── agents/page.tsx       # Agent pipeline visualisation (React Flow)
+│   ├── evaluations/page.tsx  # Confidence scores & evaluation metrics
+│   └── settings/page.tsx     # Configuration settings
+├── components/
+│   ├── dashboard/
+│   │   ├── sidebar.tsx       # Navigation sidebar
+│   │   └── navbar.tsx        # Top navigation bar
+│   ├── common/               # Shared UI components
+│   └── ui/                   # shadcn/ui component library
+├── hooks/                    # Custom React hooks
+├── lib/                      # Utility functions
+└── styles/                   # Additional stylesheets
+```
+
+---
+
+## Deployment
+
+```yaml
+# docker-compose.yml spins up 4 services:
+backend:   FastAPI app          → port 8000
+redis:     Redis 7 Alpine       → port 6379
+chromadb:  ChromaDB server      → port 8001
+ollama:    Ollama LLM server    → port 11434
+```
+
+### Local Development
+```bash
+# Backend
+cd backend && uvicorn app.main:app --reload
+
+# Frontend
+cd frontend && npm run dev
+```
+
+### Required Environment Variables (`.env`)
+| Variable | Description |
+|---|---|
+| `TAVILY_API_KEY` | Tavily web search API key |
+| `OLLAMA_BASE_URL` | Ollama server URL (default: `http://localhost:11434`) |
+| `MODEL_NAME` | LLM model name (default: `mistral`) |
+| `CHROMA_DB_PATH` | Path to persist ChromaDB data |
+| `REDIS_URL` | Redis connection URL |
+
+---
+
+## Key Design Patterns
+
+| Pattern | Where Used |
+|---|---|
+| **Background Tasks** | `asyncio.create_task()` — API returns immediately, graph runs async |
+| **Streaming Graph** | `research_graph.astream()` — Redis updated after each node completes |
+| **Parallel Search** | `asyncio.gather()` in Researcher — all questions searched concurrently |
+| **Loop Prevention** | `iteration_count >= 3` hard limit in Critic agent |
+| **Persistent Embeddings** | Per-task Chroma collections keyed by `task_id` |
+| **Structured Config** | `pydantic-settings` reads all config from `.env` |
+| **Structured Logging** | `loguru` with per-module logger instances |
+
+---
+
+## Current State & Potential Gaps
+
+> [!NOTE]
+> These are observations from the codebase — not blockers, just areas to be aware of.
+
+| Area | Status |
+|---|---|
+| Authentication | ✅ Implemented (JWT, from prior conversation) |
+| Citations in Report API | ⚠️ Currently returns empty `[]` — Chroma lookup not wired to `/report` endpoint |
+| Confidence Scores in API | ⚠️ Currently returns empty `{}` — not persisted to Redis |
+| Tools directory | ⚠️ `app/tools/` is empty — Tavily tool is embedded directly in `researcher.py` |
+| Frontend ↔ Backend integration | Partially wired — API calls depend on fetch hooks in `lib/` |
+| Docker tested | Not confirmed — Ollama GPU passthrough may need extra config on Windows |

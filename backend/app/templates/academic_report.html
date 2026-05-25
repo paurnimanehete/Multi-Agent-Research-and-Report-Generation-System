@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+    /* CSS Paged Media Rules for WeasyPrint */
+    @page {
+        size: A4;
+        margin: 2.5cm 2cm 2.5cm 2cm;
+        @bottom-center {
+            content: "Page " counter(page) " of " counter(pages);
+            font-family: "Times New Roman", Times, Georgia, serif;
+            font-size: 9pt;
+            color: #555555;
+        }
+    }
+    
+    @page:left {
+        @top-left {
+            content: "ACADEMIC MULTI-AGENT INTELLIGENCE JOURNAL";
+            font-family: "Times New Roman", Times, Georgia, serif;
+            font-size: 8pt;
+            font-style: italic;
+            color: #777777;
+            border-bottom: 0.5px solid #dddddd;
+            padding-bottom: 4px;
+            margin-bottom: 10px;
+            width: 100%;
+        }
+    }
+    
+    @page:right {
+        @top-right {
+            content: "RESEARCH & FINDINGS REPORT SUMMARY";
+            font-family: "Times New Roman", Times, Georgia, serif;
+            font-size: 8pt;
+            font-style: italic;
+            color: #777777;
+            border-bottom: 0.5px solid #dddddd;
+            padding-bottom: 4px;
+            margin-bottom: 10px;
+            width: 100%;
+        }
+    }
+    
+    @page:first {
+        margin-top: 5cm;
+        @top-left { content: normal; border-bottom: none; }
+        @top-right { content: normal; border-bottom: none; }
+        @bottom-center { content: normal; }
+    }
+
+    /* CSS Reset & General Typography */
+    body {
+        font-family: "Times New Roman", Times, Georgia, serif;
+        font-size: 10pt;
+        line-height: 1.5;
+        color: #111111;
+        margin: 0;
+        padding: 0;
+    }
+
+    /* Headings */
+    h1, h2, h3, h4 {
+        font-family: "Times New Roman", Times, Georgia, serif;
+        color: #111111;
+        font-weight: bold;
+        page-break-after: avoid;
+        margin-top: 18pt;
+        margin-bottom: 6pt;
+    }
+    
+    h1 {
+        font-size: 13pt;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        border-bottom: 1px solid #333;
+        padding-bottom: 3px;
+        margin-top: 24pt;
+    }
+    
+    h2 {
+        font-size: 11pt;
+        font-style: italic;
+    }
+    
+    h3 {
+        font-size: 10pt;
+        font-style: italic;
+        font-weight: normal;
+        text-indent: 0.5in;
+    }
+
+    /* Paragraphs and Text */
+    p {
+        margin: 0 0 6pt 0;
+        text-align: justify;
+    }
+    
+    /* Academic Indentation: Indent all paragraphs except first one after a heading */
+    p + p {
+        text-indent: 0.4in;
+    }
+
+    /* Blockquotes */
+    blockquote {
+        margin: 12pt 0.4in;
+        font-style: italic;
+        text-align: justify;
+        line-height: 1.4;
+    }
+
+    /* Title Page Layout */
+    .title-page {
+        page-break-after: always;
+        text-align: center;
+    }
+    
+    .title-page h1.main-title {
+        font-size: 20pt;
+        line-height: 1.3;
+        font-weight: bold;
+        text-transform: none;
+        border-bottom: none;
+        margin-top: 2cm;
+        margin-bottom: 24pt;
+    }
+    
+    .author-block {
+        margin-top: 3cm;
+        font-size: 11pt;
+        line-height: 1.6;
+    }
+    
+    .author-name {
+        font-weight: bold;
+    }
+    
+    .author-org {
+        font-style: italic;
+        color: #444444;
+    }
+    
+    .document-date {
+        margin-top: 2cm;
+        font-size: 10pt;
+        color: #666666;
+    }
+
+    /* Abstract Section */
+    .abstract-container {
+        page-break-after: always;
+        margin-top: 3cm;
+        padding: 0 0.5in;
+    }
+    
+    .abstract-title {
+        font-weight: bold;
+        font-size: 11pt;
+        text-align: center;
+        margin-bottom: 12pt;
+        text-transform: uppercase;
+    }
+    
+    .abstract-text {
+        font-style: italic;
+        text-align: justify;
+        line-height: 1.4;
+        text-indent: 0;
+    }
+    
+    .keywords-block {
+        margin-top: 18pt;
+        font-size: 9.5pt;
+    }
+    
+    .keywords-label {
+        font-weight: bold;
+        font-style: italic;
+    }
+
+    /* Multi-Column Main Body Layout */
+    .main-body {
+        column-count: 2;
+        column-gap: 0.5in;
+        text-align: justify;
+    }
+    
+    .main-body h1 {
+        column-span: all; /* Keep headings span across columns optionally, or let them flow. Standard academic lets headings flow unless it's the title */
+        column-span: none;
+    }
+    
+    .section-block {
+        margin-bottom: 18pt;
+    }
+
+    /* Tables & Charts Styling */
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 12pt 0;
+        font-size: 8.5pt;
+        line-height: 1.3;
+        page-break-inside: avoid;
+    }
+    
+    caption {
+        font-weight: bold;
+        font-style: italic;
+        font-size: 9pt;
+        margin-bottom: 6pt;
+        text-align: left;
+    }
+    
+    /* Academic Booktabs Table Style */
+    table {
+        border-top: 1.5pt solid #111111;
+        border-bottom: 1.5pt solid #111111;
+    }
+    
+    th {
+        border-bottom: 1pt solid #111111;
+        font-weight: bold;
+        text-align: left;
+        padding: 6px 4px;
+        background-color: #f5f5f5;
+    }
+    
+    td {
+        padding: 5px 4px;
+        border-bottom: 0.5pt solid #dddddd;
+    }
+    
+    tr:last-child td {
+        border-bottom: none;
+    }
+    
+    /* Lists */
+    ul, ol {
+        margin: 0 0 6pt 0;
+        padding-left: 20pt;
+    }
+    
+    li {
+        margin-bottom: 3pt;
+        text-align: justify;
+    }
+
+    /* Figures and Drawings */
+    .diagram-container {
+        page-break-inside: avoid;
+        margin: 12pt 0;
+        text-align: center;
+    }
+    
+    .diagram-caption {
+        font-style: italic;
+        font-size: 8.5pt;
+        margin-top: 4px;
+        color: #444444;
+    }
+    
+    pre {
+        font-family: "Courier New", Courier, monospace;
+        font-size: 7.5pt;
+        line-height: 1.2;
+        background-color: #fcfcfc;
+        border: 0.5px solid #cccccc;
+        padding: 8px;
+        margin: 0;
+        white-space: pre-wrap;
+        text-align: left;
+        page-break-inside: avoid;
+    }
+
+    /* References Section (Hanging Indent) */
+    .references-container {
+        page-break-before: always;
+        column-count: 1; /* References look better in single column */
+    }
+    
+    .references-list p {
+        padding-left: 0.5in;
+        text-indent: -0.5in;
+        margin-bottom: 8pt;
+        text-align: justify;
+    }
+
+    /* Appendices / Trace section */
+    .appendices-container {
+        page-break-before: always;
+        column-count: 1;
+    }
+    
+    .appendix-section {
+        margin-top: 24pt;
+        page-break-after: auto;
+    }
+    
+    .code-block {
+        font-family: "Courier New", Courier, monospace;
+        font-size: 7pt;
+        background-color: #f9f9f9;
+        border: 0.5px solid #e0e0e0;
+        padding: 10px;
+        overflow: hidden;
+        white-space: pre-wrap;
+        word-wrap: break-word;
+        page-break-inside: avoid;
+        margin: 8pt 0;
+    }
+
+    .word-count-badge {
+        margin-top: 30pt;
+        font-weight: bold;
+        font-size: 8.5pt;
+        color: #777777;
+        border-top: 0.5px solid #dddddd;
+        padding-top: 8px;
+    }
+</style>
+</head>
+<body>
+
+    <!-- 1. TITLE PAGE -->
+    <div class="title-page">
+        <h1 class="main-title">{{ title }}</h1>
+        
+        <div class="author-block">
+            <div class="author-name">Academic AI Research Swarm</div>
+            <div class="author-org">Department of Autonomous Intelligence & Verification Systems</div>
+            <div class="author-org">Global Peer-Review Consortium</div>
+        </div>
+        
+        <div class="document-date">
+            Compiled: {{ date }}<br>
+            Reference Standard: {{ citation_style | upper }}
+        </div>
+    </div>
+
+    <!-- 2. ABSTRACT PAGE -->
+    {% if abstract %}
+    <div class="abstract-container">
+        <div class="abstract-title">Abstract</div>
+        <div class="abstract-text">
+            {{ abstract }}
+        </div>
+        {% if keywords %}
+        <div class="keywords-block">
+            <span class="keywords-label">Keywords:</span> {{ keywords }}
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- 3. MAIN BODY (TWO COLUMN) -->
+    <div class="main-body">
+        {% for s_key in sections_order %}
+            {% if s_key in formatted_sections and s_key not in ['title', 'abstract', 'references', 'appendices'] %}
+            <div class="section-block">
+                <h1>{{ s_key | replace('_', ' ') }}</h1>
+                {{ formatted_sections[s_key] | safe }}
+            </div>
+            {% endif %}
+        {% endfor %}
+    </div>
+
+    <!-- 4. REFERENCES (SINGLE COLUMN) -->
+    {% if 'references' in formatted_sections and formatted_sections['references'].strip() %}
+    <div class="references-container">
+        <h1>References</h1>
+        <div class="references-list">
+            {{ formatted_sections['references'] | safe }}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- 5. APPENDICES (SINGLE COLUMN) -->
+    {% if 'appendices' in formatted_sections and formatted_sections['appendices'].strip() %}
+    <div class="appendices-container">
+        <h1>Appendices</h1>
+        <div class="appendix-content">
+            {{ formatted_sections['appendices'] | safe }}
+        </div>
+    </div>
+    {% endif %}
+    
+    {% if word_count %}
+    <div class="word-count-badge">
+        Total Document Body Word Count: {{ word_count }} words (excluding References and Appendices)
+    </div>
+    {% endif %}
+
+</body>
+</html>
